@@ -14,6 +14,10 @@ struct MainView: View {
                 DeviceStatus()
             }
 
+            if model.device == nil || model.resetting || model.setupChecks != nil {
+                SetupCheckSection()
+            }
+
             Section("Effect") {
                 EffectGrid(selection: $model.profile.effect)
                 Text(effect.summary)
@@ -98,6 +102,10 @@ struct MainView: View {
             Section("General") {
                 Toggle("Lights off", isOn: Binding(get: { model.lightsOff }, set: { model.setLightsOff($0) }))
                 Toggle("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                LabeledContent("Setup check") {
+                    Button("Run") { model.runSetupCheck() }
+                        .disabled(model.checkingSetup)
+                }
                 LabeledContent("Settings file") {
                     Button(Settings.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")) {
                         NSWorkspace.shared.activateFileViewerSelecting([Settings.url])
@@ -129,20 +137,22 @@ struct DeviceStatus: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
-                .fill(model.device == nil ? Color.orange : Color.green)
+                .fill(model.device == nil || model.resetting ? Color.orange : Color.green)
                 .frame(width: 9, height: 9)
                 .padding(.top, 5)
             VStack(alignment: .leading, spacing: 2) {
                 if let device = model.device {
-                    Text("\(device.model) 4-zone controller")
+                    Text(model.resetting ? "Controller keeps resetting" : "\(device.model) 4-zone controller")
                         .font(.headline)
-                    Text("\(device.product) · USB \(device.usbID)")
+                    Text(model.resetting
+                         ? "macOS resets it every second or so; see the setup check below."
+                         : "\(device.product) · USB \(device.usbID)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     Text("Keyboard controller not found")
                         .font(.headline)
-                    Text(model.deviceError ?? "macOS does not see the ITE RGB controller (USB 048d:c9xx). On this hackintosh it sits on internal USB port 1, which has to be in the USB map (UTBMap.kext); reboot after changing the map.")
+                    Text(model.deviceError ?? "macOS does not see the ITE RGB controller (USB 048d:c9xx). The setup check below shows what is missing.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -151,6 +161,84 @@ struct DeviceStatus: View {
             Spacer()
             Button(model.device == nil ? "Try Again" : "Re-apply") { model.reapply() }
                 .help(model.device == nil ? "Look for the controller again" : "Send the lighting again, e.g. after Fn+Space")
+        }
+    }
+}
+
+struct SetupCheckSection: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Section("Setup check") {
+            if model.checkingSetup {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking the USB map, the reset loop and the controller…")
+                        .foregroundStyle(.secondary)
+                }
+            } else if let checks = model.setupChecks {
+                ForEach(checks.indices, id: \.self) { i in
+                    CheckRow(check: checks[i])
+                }
+            }
+            HStack {
+                Button(model.setupChecks == nil ? "Run Setup Check" : "Check Again") { model.runSetupCheck() }
+                    .disabled(model.checkingSetup)
+                if let checks = model.setupChecks {
+                    Button("Copy Report") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Diagnostics.report(checks), forType: .string)
+                    }
+                }
+                Spacer()
+                Button("Open Guide") { NSWorkspace.shared.open(Diagnostics.guideURL) }
+                    .buttonStyle(.link)
+            }
+        }
+    }
+}
+
+struct CheckRow: View {
+    let check: Diagnostics.Check
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(color)
+                .font(.system(size: 15))
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(check.title)
+                    .font(.headline)
+                // Indented lines are commands to copy.
+                ForEach(Array(check.detail.split(separator: "\n").enumerated()), id: \.offset) { _, line in
+                    let command = line.hasPrefix("  ")
+                    Text(command ? line.trimmingCharacters(in: .whitespaces) : String(line))
+                        .font(command ? .system(.caption, design: .monospaced) : .caption)
+                        .foregroundStyle(command ? .primary : .secondary)
+                        .padding(command ? 6 : 0)
+                        .background(command ? RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.06)) : nil)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var symbol: String {
+        switch check.state {
+        case .ok: "checkmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .failed: "xmark.octagon.fill"
+        }
+    }
+
+    private var color: Color {
+        switch check.state {
+        case .ok: .green
+        case .warning: .orange
+        case .failed: .red
         }
     }
 }

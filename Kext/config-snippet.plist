@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Add this dict at the end of Kernel > Add in your OpenCore config.plist
+     (ProperTree's File > OC Snapshot does the same automatically). -->
+<dict>
+	<key>Arch</key>
+	<string>Any</string>
+	<key>BundlePath</key>
+	<string>LegionRGBUSBFix.kext</string>
+	<key>Comment</key>
+	<string>ITE 8295 RGB controller: stop interface 1 reset loop</string>
+	<key>Enabled</key>
+	<true/>
+	<key>ExecutablePath</key>
+	<string></string>
+	<key>MaxKernel</key>
+	<string></string>
+	<key>MinKernel</key>
+	<string></string>
+	<key>PlistPath</key>
+	<string>Contents/Info.plist</string>
+</dict>
+</plist>

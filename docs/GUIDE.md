@@ -17,6 +17,8 @@ There are three problems, each with its own fix:
 
 Steps 3 and 4 change your OpenCore EFI. Back up first.
 
+> **Short version:** the [README's Installation](../README.md#installation) is four steps with the release downloads. The app's **Setup check** (`legionrgb doctor` in a terminal) checks steps 3 and 4 for you and prints the exact map entry to add. This guide is the long version: how each problem was found, and how to do every step by hand.
+
 ---
 
 ## 0. Before you start
@@ -157,7 +159,7 @@ AppleUSBIORequest::complete: device 9 (ITE Device(8295)@14100000) endpoint 0x82:
 
 **Fix:** [`Kext/LegionRGBUSBFix.kext`](../Kext/LegionRGBUSBFix.kext/Contents/Info.plist), a codeless kext (an `Info.plist`, no code). It matches only interface 1 of the controller and attaches a plain `IOService` there at probe score 100000. Apple's HID driver (probe score 1) then never starts on that interface, so nothing polls the endpoint. Interface 0, which carries the lighting, keeps its normal driver.
 
-1. Copy `Kext/LegionRGBUSBFix.kext` to `EFI/OC/Kexts/`.
+1. Copy `LegionRGBUSBFix.kext` to `EFI/OC/Kexts/`. It is in the `LegionRGBUSBFix-x.y.z.zip` release download, together with `config-snippet.plist` (the entry for step 3), or in `Kext/` in this repository.
 2. If your controller is not `c995`, change `idProduct` in its `Info.plist` to your PID **in decimal**:
 
    | PID | `c995` | `c994` | `c993` | `c985` | `c984` | `c983` | `c975` | `c973` | `c965` | `c963` | `c955` |
@@ -202,7 +204,22 @@ ioreg -r -n 'ITE Device(8295)' -w0 | grep -A1 'IOUSBHostInterface@1'
 
 The registry ID loop from above now prints the same ID every time, and the kernel log has no more `transaction error` lines.
 
-## 5. Build and install the app
+## 5. Install the app
+
+**Download:** unzip `LegionRGB-x.y.z.zip` from the releases and drag `LegionRGB.app` to *Applications*. The app is not signed by an identified developer, so macOS blocks the first launch: open *System Settings → Privacy & Security* and click *Open Anyway*, or run
+
+```bash
+xattr -dr com.apple.quarantine /Applications/LegionRGB.app
+```
+
+The command-line tool lives inside the app. Link it onto your PATH:
+
+```bash
+mkdir -p ~/.local/bin && ln -sf /Applications/LegionRGB.app/Contents/MacOS/LegionRGB ~/.local/bin/legionrgb
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshenv     # if ~/.local/bin is not on your PATH yet
+```
+
+**Or build it** (needs only the Command Line Tools):
 
 ```bash
 git clone <this repository> legion-rgb
@@ -210,15 +227,31 @@ cd legion-rgb
 ./build.sh install
 ```
 
-`build.sh` only needs the Command Line Tools. It compiles one C file with clang and the Swift sources with swiftc into `build/LegionRGB.app` (x86_64, ad-hoc signed). `install` then copies the app to `/Applications`, links the command-line tool to `~/.local/bin/legionrgb` and opens the app.
-
-If `legionrgb` is "command not found", `~/.local/bin` is not on your PATH:
-
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshenv
-```
+`build.sh` compiles one C file with clang and the Swift sources with swiftc into `build/LegionRGB.app` (x86_64, ad-hoc signed). `install` copies the app to `/Applications`, links `~/.local/bin/legionrgb` and opens the app. `./build.sh release` also makes the two release zips in `dist/`.
 
 ## 6. Use it
+
+Open the app. Its window shows the controller with a green dot. If anything is missing, a **Setup check** section appears and says what to fix. Run it any time from *General → Setup check*, or in a terminal:
+
+```bash
+legionrgb doctor
+```
+
+```
+✓ RGB controller visible to macOS
+    ITE Device(8295), USB 048d:c995 (Legion Pro 2024)
+    on HS10 (port 1, internal) · USB map: 15 of 15 ports
+
+✓ Controller stable
+    LegionRGBUSBFix.kext is active on interface 1.
+
+✓ Lighting control
+    The controller answers over USB (cc 03 ff 0a 00 8d 04 95 c9 00 02); no permission needed.
+```
+
+When the controller isn't mapped, the first check instead finds its port in Windows' logs (if the Windows partition is mounted) and prints the map entry and the `plutil` command to add it. When the controller keeps resetting, the second check says so and, for a controller other than `c995`, which values to put in the kext.
+
+For more detail on what macOS sees:
 
 ```bash
 legionrgb status
@@ -281,6 +314,7 @@ It goes out through IOUSBLib's `DeviceRequestTO` on the default pipe ([`Sources/
 
 | What you see | What to do |
 |---|---|
+| Not sure what's wrong | Run the app's Setup check or `legionrgb doctor`. *Copy Report* copies the result, to share it when asking for help. |
 | `status` lists only `c106` / `ITE Device(8910)` | The controller's port isn't in your USB map (steps 2 and 3). |
 | The controller flickers in Hackintool, or `Controller` alternates between found and not found | Reset loop (step 4). |
 | `Controller: not found` right after a USB map change | Did you reboot? Is the map's `port` value little-endian? Check `ioreg -p IOUSB -w0`. |

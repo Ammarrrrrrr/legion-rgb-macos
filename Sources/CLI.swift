@@ -7,7 +7,7 @@ enum CLI {
 
     private static let commands: Set<String> = [
         "set", "list", "load-profile", "loadProfile", "custom-effect", "customEffect",
-        "status", "off", "on", "show", "help", "--help", "-h", "--version", "-V",
+        "status", "doctor", "off", "on", "show", "help", "--help", "-h", "--version", "-V",
     ]
 
     static func handles(_ arguments: [String]) -> Bool {
@@ -44,6 +44,11 @@ enum CLI {
                 }
             case "status":
                 return status()
+            case "doctor":
+                print("Checking (takes a few seconds)…\n")
+                let checks = Diagnostics.run(assumeMissing: args.contains("--assume-missing"))
+                print(Diagnostics.report(checks))
+                return checks.allSatisfy { $0.state == .ok } ? 0 : 1
             case "set":
                 let (profile, savePath) = try parseSet(args)
                 if let savePath {
@@ -314,6 +319,7 @@ enum CLI {
       legionrgb custom-effect -p FILE  play a custom effect (L5P-Keyboard-RGB JSON)
       legionrgb off | on               lights off / back to the current lighting
       legionrgb show                   open the app window
+      legionrgb doctor                 setup check: USB map, reset loop, the fix kext, lighting control
       legionrgb status                 show the controller and every ITE device macOS sees
 
     Options for set (options you leave out keep their current value):

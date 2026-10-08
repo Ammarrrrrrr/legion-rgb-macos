@@ -28,6 +28,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var deviceError: String?
     @Published private(set) var message: String?
     @Published private(set) var launchAtLogin = LoginItem.isEnabled
+    @Published private(set) var setupChecks: [Diagnostics.Check]?
+    @Published private(set) var checkingSetup = false
+    /// The controller re-attached 3+ times within 10 s: the USB reset loop.
+    @Published private(set) var resetting = false
 
     let live = LivePreview()
     let keyboard = KeyboardDevice()
@@ -39,6 +43,7 @@ final class AppModel: ObservableObject {
     private var applyWork: DispatchWorkItem?
     private var saveWork: DispatchWorkItem?
     private var goneWork: DispatchWorkItem?
+    private var attachTimes: [Date] = []
     private let previewLock = NSLock()
     private var pendingPreview: HardwareState?
 
@@ -56,6 +61,10 @@ final class AppModel: ObservableObject {
         keyboard.onSend = { [weak self] in self?.queuePreview($0) }
         keyboard.onChange = { [weak self] in self?.deviceChanged($0) }
         keyboard.watch()
+        // Explain what is missing if the controller has not shown up shortly after launch.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            if self?.device == nil { self?.runSetupCheck() }
+        }
 
         DistributedNotificationCenter.default().addObserver(forName: Self.commandNotification, object: nil, queue: .main) { [weak self] note in
             self?.handle(command: note.userInfo as? [String: String] ?? [:])
@@ -143,9 +152,38 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func runSetupCheck() {
+        guard !checkingSetup else { return }
+        checkingSetup = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let checks = Diagnostics.run()
+            DispatchQueue.main.async {
+                self.setupChecks = checks
+                self.checkingSetup = false
+            }
+        }
+    }
+
+    private func noteAttach() {
+        let now = Date()
+        attachTimes = attachTimes.filter { now.timeIntervalSince($0) < 10 } + [now]
+        updateResetting()
+        // Clear the flag again once the attaches stop.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10.5) { [weak self] in self?.updateResetting() }
+    }
+
+    private func updateResetting() {
+        attachTimes = attachTimes.filter { Date().timeIntervalSince($0) < 10 }
+        let now = attachTimes.count >= 3
+        guard now != resetting else { return }
+        resetting = now
+        if now { runSetupCheck() }
+    }
+
     private func deviceChanged(_ info: KeyboardDevice.Info?) {
         goneWork?.cancel()
         goneWork = nil
+        if info != nil { noteAttach() }
         guard info == nil, device != nil else {
             device = info
             deviceError = info == nil ? keyboard.lastError : nil

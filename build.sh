@@ -2,6 +2,8 @@
 # Builds build/LegionRGB.app with the Command Line Tools (no Xcode needed).
 #   ./build.sh           build only
 #   ./build.sh install   also copy it to /Applications, link ~/.local/bin/legionrgb and relaunch it
+#   ./build.sh release   also make the downloads in dist/: LegionRGB-<version>.zip (the app) and
+#                        LegionRGBUSBFix-<version>.zip (the kext, its config entry and a README)
 set -euo pipefail
 cd "${0:A:h}"
 
@@ -41,4 +43,17 @@ if [[ ${1:-} == install ]]; then
   ln -sf /Applications/LegionRGB.app/Contents/MacOS/LegionRGB ~/.local/bin/legionrgb
   open /Applications/LegionRGB.app
   echo "Installed /Applications/LegionRGB.app and ~/.local/bin/legionrgb"
+fi
+
+if [[ ${1:-} == release ]]; then
+  VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
+  KEXT_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Kext/LegionRGBUSBFix.kext/Contents/Info.plist)
+  rm -rf dist && mkdir -p dist/kext
+  ditto -c -k --norsrc --noextattr --noacl --keepParent "$APP" "dist/LegionRGB-$VERSION.zip"
+  ditto --norsrc --noextattr --noacl Kext/LegionRGBUSBFix.kext dist/kext/LegionRGBUSBFix.kext
+  cp Kext/config-snippet.plist Kext/README.txt dist/kext/
+  ditto -c -k --norsrc --noextattr --noacl dist/kext "dist/LegionRGBUSBFix-$KEXT_VERSION.zip"
+  rm -rf dist/kext
+  (cd dist && shasum -a 256 *.zip > SHA256SUMS.txt)
+  echo "Release files:" && ls -1 dist
 fi

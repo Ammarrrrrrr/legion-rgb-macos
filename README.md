@@ -6,13 +6,14 @@ Built and tested on a **Legion Pro 5 16IRX9 (2024) hackintosh** running macOS 15
 
 <p align="center"><img src="docs/images/window.png" width="460" alt="Legion RGB window: live zone preview, effect picker, settings, profiles"></p>
 
-**→ Hackintosh users: start with the [step-by-step guide](docs/GUIDE.md).** On a hackintosh, macOS usually can't see the RGB controller until the USB map is changed, and on this laptop it then kept resetting until a small kext was added. The guide covers both.
+**Install in four steps** (map the port, add the kext, add it to `config.plist`, install the app): see [Installation](#installation). On a hackintosh, macOS can't see the RGB controller until its USB port is mapped, and then keeps resetting it until the included kext is added. The [guide](docs/GUIDE.md) explains both in detail.
 
 ## Features
 
 - **13 effects.** Static, Breath, Smooth and Wave run on the keyboard controller itself. Lightning, Swipe, Smooth Wave, Disco, Christmas, Fade, Temperature (CPU sensor), Ripple (reacts to key presses) and Ambient (follows the screen) are animated by the app.
 - **Menu bar app** with a window showing a live preview of the four zones, color pickers per zone, brightness, speed and direction.
 - **Profiles and custom effects** in L5P-Keyboard-RGB's JSON format: save, apply, import, export.
+- **Setup check** in the app (and `legionrgb doctor`): tells you whether the USB map, the kext and the controller are OK, and if not, exactly what to change.
 - **`legionrgb` command line.** When the app is running, commands are handed to it.
 - **No permission prompts for the lighting.** The app talks to the controller with USB control transfers instead of opening it as a HID device, which macOS would treat as a keyboard (see [How it works](docs/GUIDE.md#7-how-it-works)).
 - Optional **open at login** (menu bar only).
@@ -32,17 +33,41 @@ ITE USB controllers with vendor ID `048d` and HID usage `0xFF89:0xCC`:
 
 Per-key RGB (Legion 7, "Spectrum") and white-only backlights are not supported.
 
-## Quick start
+## Installation
 
-Needs macOS 14 or later and the Command Line Tools (`xcode-select --install`). No Xcode.
+Download both zips from [**Releases**](../../releases/latest): `LegionRGBUSBFix-x.y.z.zip` (the kext) and `LegionRGB-x.y.z.zip` (the app). Needs macOS 14 or later.
+
+1. **Map the RGB controller's USB port.** Your USB map must include the controller's internal port (type *Internal*, `UsbConnector 255`). With USBToolBox on Windows, it's the port where `USB Composite Device`, VID `048D`, PID `C995` (2024 Legion Pro) shows up. Not sure which port, or already at macOS's 15-port limit? Do step 4 first: the app's **Setup check** finds the port (from Windows' logs, if your Windows partition is mounted) and prints the exact map entry to add.
+2. **Copy the kext.** Put `LegionRGBUSBFix.kext` in `EFI/OC/Kexts/`. It stops macOS from resetting the controller every 0.6 s.
+3. **Add it to `config.plist`.** In ProperTree, use *File → OC Snapshot*, or paste the dict from `config-snippet.plist` at the end of `Kernel → Add`. Run `ocvalidate`, then reboot.
+4. **Install the app.** Unzip, drag `LegionRGB.app` to *Applications* and open it. macOS blocks apps from unidentified developers the first time: open *System Settings → Privacy & Security* and click *Open Anyway*, or run:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/LegionRGB.app
+   ```
+
+Done when the window shows **Legion Pro 2024 4-zone controller** with a green dot. If something is missing, the Setup check says what and how to fix it:
+
+<p align="center"><img src="docs/images/setup-check.png" width="460" alt="Setup check: RGB controller not visible, with the map entry to add"></p>
+
+The same check from a terminal is `legionrgb doctor`. The [guide](docs/GUIDE.md) explains every step in detail, including how the port and the reset loop were found.
+
+**Command line (optional):** the app contains the `legionrgb` tool. Link it somewhere on your PATH:
+
+```bash
+mkdir -p ~/.local/bin && ln -sf /Applications/LegionRGB.app/Contents/MacOS/LegionRGB ~/.local/bin/legionrgb
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshenv     # if ~/.local/bin is not on your PATH yet
+```
+
+### Build from source
+
+Needs the Command Line Tools (`xcode-select --install`), no Xcode.
 
 ```bash
 git clone <this repository> legion-rgb && cd legion-rgb
-./build.sh install          # builds, copies to /Applications, links ~/.local/bin/legionrgb, opens the app
-legionrgb status            # should show "Controller: ... 048d:c995"
+./build.sh            # build/LegionRGB.app
+./build.sh install    # also copies it to /Applications, links ~/.local/bin/legionrgb and opens it
+./build.sh release    # also makes the two release zips in dist/
 ```
-
-If `status` lists only an `ITE Device(8910)` or the controller keeps disappearing, follow the [guide](docs/GUIDE.md).
 
 ## Command line
 
@@ -55,6 +80,7 @@ legionrgb load-profile -p Examples/sunset-profile.json
 legionrgb custom-effect -p Examples/police.json
 legionrgb off | on
 legionrgb list                                                     # all effects
+legionrgb doctor                                                   # setup check
 legionrgb status                                                   # what macOS sees
 legionrgb set -e Breath -c 00ffff --dry-run                        # print the HID report only
 ```
@@ -77,8 +103,8 @@ Options you leave out keep their current value. Without the app running, softwar
 
 | Path | |
 |---|---|
-| `Sources/` | `Keyboard.swift` (finding the controller, report format), `USBControl.c` (USB control transfers), `Effects.swift` (effect engine), `Sensors.swift` (SMC, idle time), `Input.swift` (Ripple key tap), `Ambient.swift` (screen capture), `AppModel.swift`, `App.swift`, `MainView.swift` (UI), `CLI.swift` |
-| `Kext/LegionRGBUSBFix.kext` | Codeless kext that stops the controller's reset loop on macOS ([guide, step 4](docs/GUIDE.md#4-stop-the-reset-loop)) |
+| `Sources/` | `Keyboard.swift` (finding the controller, report format), `USBControl.c` (USB control transfers), `Diagnostics.swift` (Setup check), `Effects.swift` (effect engine), `Sensors.swift` (SMC, idle time), `Input.swift` (Ripple key tap), `Ambient.swift` (screen capture), `AppModel.swift`, `App.swift`, `MainView.swift` (UI), `CLI.swift` |
+| `Kext/` | `LegionRGBUSBFix.kext`, a codeless kext that stops the controller's reset loop ([guide, step 4](docs/GUIDE.md#4-stop-the-reset-loop)), with `config-snippet.plist` and the release `README.txt` |
 | `Examples/` | A profile and two custom effects |
 | `docs/GUIDE.md` | The hackintosh guide |
 | `~/Library/Application Support/LegionRGB/settings.json` | Settings, in L5P-Keyboard-RGB's layout; `LEGION_KEYBOARD_CONFIG` overrides the path |
