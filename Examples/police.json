@@ -1,0 +1,12 @@
+{
+  "name": "Police",
+  "effect_steps": [
+    {"rgb_array": [255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0], "step_type": "Set", "brightness": 2, "steps": 1, "delay_between_steps": 0, "sleep": 120},
+    {"rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "step_type": "Set", "brightness": 2, "steps": 1, "delay_between_steps": 0, "sleep": 80},
+    {"rgb_array": [255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0], "step_type": "Set", "brightness": 2, "steps": 1, "delay_between_steps": 0, "sleep": 120},
+    {"rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 255], "step_type": "Set", "brightness": 2, "steps": 1, "delay_between_steps": 0, "sleep": 120},
+    {"rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "step_type": "Set", "brightness": 2, "steps": 1, "delay_between_steps": 0, "sleep": 80},
+    {"rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 255], "step_type": "Set", "brightness": 2, "steps": 1, "delay_between_steps": 0, "sleep": 120}
+  ],
+  "should_loop": true
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Sunset",
+  "rgb_zones": [
+    {"rgb": [255, 30, 60], "enabled": true},
+    {"rgb": [255, 90, 20], "enabled": true},
+    {"rgb": [255, 170, 0], "enabled": true},
+    {"rgb": [180, 40, 255], "enabled": true}
+  ],
+  "effect": {"Swipe": {"mode": "Change", "clean_with_black": false}},
+  "direction": "Left",
+  "speed": 2,
+  "brightness": "High"
+}
