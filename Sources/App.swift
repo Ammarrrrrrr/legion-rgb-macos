@@ -71,6 +71,9 @@ struct MenuContent: View {
 
     var body: some View {
         Text(model.statusLine)
+        if let preset = model.keyboardPreset {
+            Text("Fn+Space preset \(preset + 1)" + (preset == LegionUSB.softwarePreset ? " (Legion RGB)" : " (keyboard's own)"))
+        }
         Button("Open Legion RGB…") { AppDelegate.shared?.showMainWindow() }
         Divider()
         Picker("Effect", selection: $model.profile.effect) {

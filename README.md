@@ -15,6 +15,7 @@ Built and tested on a **Legion Pro 5 16IRX9 (2024) hackintosh** running macOS 15
 - **Profiles and custom effects** in L5P-Keyboard-RGB's JSON format: save, apply, import, export.
 - **Setup check** in the app (and `legionrgb doctor`): tells you whether the USB map, the kext and the controller are OK, and if not, exactly what to change.
 - **`legionrgb` command line.** When the app is running, commands are handed to it.
+- **Works with Fn+Space.** The app follows the keyboard's five presets: preset 4 shows the app's lighting, and on the other four the keyboard's own presets stay put (see [Fn+Space](#fnspace)).
 - **No permission prompts for the lighting.** The app talks to the controller with USB control transfers instead of opening it as a HID device, which macOS would treat as a keyboard (see [How it works](docs/GUIDE.md#7-how-it-works)).
 - Optional **open at login** (menu bar only).
 - Leaves the lighting alone on first launch, until you change something.
@@ -98,6 +99,18 @@ Options you leave out keep their current value. Without the app running, softwar
 | Temperature | app | green to red with the CPU temperature (SMC key `TC0P`, e.g. from VirtualSMC's SMCProcessor) |
 | Ripple | app | pressed keys light their zone, which spreads outward. Needs **Input Monitoring** |
 | Ambient | app | zones follow the screen colors. Needs **Screen Recording**; may not work with every graphics driver |
+
+## Fn+Space
+
+The keyboard stores five lighting presets, and Fn+Space steps through them: 1 → 2 → 3 → 4 → 5 → 1. **Preset 4 is the software slot.** Whatever software sends is stored there, and sending anything switches the keyboard to it. The other four presets live in the keyboard and can't be changed from the computer.
+
+Legion RGB follows that:
+
+- **Preset 4:** the app's lighting, including the effects it animates.
+- **Presets 1, 2, 3, 5:** the app stops writing, so the keyboard's own preset stays on. The window shows "Keyboard preset N".
+- **Changing anything in the app** (or `legionrgb set`) switches the keyboard to preset 4.
+
+The app reads the active preset from the controller twice a second and before every write. The window's *Fn+Space* section, the menu and `legionrgb status` all show it.
 
 ## Files
 

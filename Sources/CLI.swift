@@ -3,7 +3,7 @@ import Foundation
 
 /// `legionrgb …`: the same executable as the app, run with a subcommand.
 enum CLI {
-    static let version = "1.0.0"
+    static let version = "1.1.0"
 
     private static let commands: Set<String> = [
         "set", "list", "load-profile", "loadProfile", "custom-effect", "customEffect",
@@ -136,8 +136,14 @@ enum CLI {
             return 0
         }
 
-        // Software effects live as long as this process.
+        // Software effects live as long as this process, or until Fn+Space picks a preset.
         print("Running \(name). Press Ctrl-C to stop.")
+        device.onPresetChange = { preset in
+            guard preset != LegionUSB.softwarePreset else { return }
+            print("Fn+Space selected keyboard preset \(preset + 1); stopping.")
+            engine.stop()
+            exit(0)
+        }
         let stopAndExit = {
             engine.stop()
             exit(0)
@@ -193,6 +199,10 @@ enum CLI {
             print("Controller:  \(info.model), USB \(info.usbID) (\(info.product))")
             print("Access:      \(info.overUSB ? "USB control transfers (no Input Monitoring needed)" : "IOHID (needs Input Monitoring)")")
             if let reply = device.probe() { print("Read back:   \(reply)") }
+            device.checkPreset()
+            if let preset = device.preset {
+                print("Fn+Space:    preset \(preset + 1) of 5" + (preset == LegionUSB.softwarePreset ? " (Legion RGB's slot)" : " (the keyboard's own)"))
+            }
         } else {
             print("Controller:  not found. \(device.lastError ?? "")")
         }

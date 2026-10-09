@@ -10,7 +10,7 @@ struct MainView: View {
     var body: some View {
         Form {
             Section {
-                KeyboardPreview(live: model.live, off: model.lightsOff)
+                KeyboardPreview(live: model.live, off: model.lightsOff, keyboardPreset: model.followingPreset)
                 DeviceStatus()
             }
 
@@ -76,6 +76,17 @@ struct MainView: View {
                     Label(message, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
+            }
+
+            Section {
+                FnSpaceStrip(current: model.keyboardPreset)
+            } header: {
+                Text("Fn+Space")
+            } footer: {
+                Text("Fn+Space steps through the keyboard's five presets. Preset 4 holds Legion RGB's lighting: changing anything here switches the keyboard to it. On presets 1, 2, 3 and 5 the keyboard shows its own stored lighting and the app stays off the keys.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section("Profiles") {
@@ -146,7 +157,7 @@ struct DeviceStatus: View {
                         .font(.headline)
                     Text(model.resetting
                          ? "macOS resets it every second or so; see the setup check below."
-                         : "\(device.product) · USB \(device.usbID)")
+                         : "\(device.product) · USB \(device.usbID)" + (model.keyboardPreset.map { " · Fn+Space preset \($0 + 1)" } ?? ""))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -162,6 +173,34 @@ struct DeviceStatus: View {
             Button(model.device == nil ? "Try Again" : "Re-apply") { model.reapply() }
                 .help(model.device == nil ? "Look for the controller again" : "Send the lighting again, e.g. after Fn+Space")
         }
+    }
+}
+
+/// The five Fn+Space presets, the current one highlighted; preset 4 is Legion RGB's.
+struct FnSpaceStrip: View {
+    let current: Int?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<5, id: \.self) { preset in
+                let selected = preset == current
+                VStack(spacing: 1) {
+                    Text("\(preset + 1)")
+                        .font(.headline)
+                    Text(preset == LegionUSB.softwarePreset ? "Legion RGB" : "keyboard")
+                        .font(.caption2)
+                        .foregroundStyle(selected ? .primary : .secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(selected ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.05)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1.5))
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -246,6 +285,8 @@ struct CheckRow: View {
 struct KeyboardPreview: View {
     @ObservedObject var live: LivePreview
     let off: Bool
+    /// Set while the keyboard shows its own Fn+Space preset (colors unknown to the app).
+    var keyboardPreset: Int?
 
     var body: some View {
         let state = live.state
@@ -266,6 +307,18 @@ struct KeyboardPreview: View {
                 }
             }
             .frame(height: 64)
+            .overlay {
+                if let keyboardPreset {
+                    VStack(spacing: 2) {
+                        Text("Keyboard preset \(keyboardPreset + 1)")
+                            .font(.headline)
+                        Text("Fn+Space to preset 4, or change anything here, for Legion RGB")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.white)
+                }
+            }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(white: 0.09)))
         }
@@ -273,7 +326,7 @@ struct KeyboardPreview: View {
     }
 
     private func zoneColor(_ zone: Int, state: HardwareState, time: Double) -> Color {
-        if off { return Color(white: 0.16) }
+        if off || keyboardPreset != nil { return Color(white: 0.16) }
         let level = state.brightness >= 2 ? 1.0 : 0.8
         let speed = Double(state.speed)
         switch state.effect {

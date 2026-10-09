@@ -7,6 +7,10 @@ enum LegionUSB {
     static let usagePage = 0xFF89
     static let usage = 0x00CC
     static let reportID: UInt8 = 0xCC
+    /// Fn+Space cycles five presets (byte 1 of the 0xCC feature report, 0-4). Preset index 3
+    /// ("preset 4") is the software slot: any 0xCC write is stored there and switches the
+    /// keyboard to it; the other four are presets stored in the keyboard (measured on c995).
+    static let softwarePreset = 3
 
     /// 4-zone controllers known to upstream L5P-Keyboard-RGB.
     static let models: [Int: String] = [
@@ -84,6 +88,8 @@ final class KeyboardDevice {
     var onChange: ((Info?) -> Void)?
     /// Called on the sending thread with every state that reached the keyboard.
     var onSend: ((HardwareState) -> Void)?
+    /// Called on the main thread with the new preset (0-4) after Fn+Space.
+    var onPresetChange: ((Int) -> Void)?
 
     private(set) var info: Info?
     private(set) var lastError: String?
@@ -95,6 +101,9 @@ final class KeyboardDevice {
     private var device: IOHIDDevice?
     private var transport: Transport?
     private var lastReport: [UInt8]?
+    private var knownPreset: Int?
+    /// Writes stop after Fn+Space picked another preset, until `resumeWrites`.
+    private var paused = false
 
     init() {
         let matching: [String: Int] = [
@@ -144,10 +153,48 @@ final class KeyboardDevice {
         lock.withLock { lastReport = nil }
     }
 
+    /// The keyboard preset Fn+Space selects (0-4), as last read from the controller.
+    var preset: Int? { lock.withLock { knownPreset } }
+
+    /// Reads the preset now. If Fn+Space moved to one of the keyboard's own presets, writes
+    /// pause (so that preset stays on the keys); any change goes to `onPresetChange`.
+    func checkPreset() {
+        let changed: Int? = lock.withLock { updatePreset() }
+        if let changed { DispatchQueue.main.async { self.onPresetChange?(changed) } }
+    }
+
+    /// Lets writes through again after a preset change, e.g. once the app applies something.
+    func resumeWrites() {
+        lock.withLock {
+            paused = false
+            lastReport = nil
+        }
+    }
+
+    /// Byte 1 of the controller's 0xCC feature report is the active Fn+Space preset.
+    private func readPreset() -> Int? {
+        guard case .usb(let usb, let interface) = transport else { return nil }
+        var bytes = [UInt8](repeating: 0, count: 33)
+        var length = UInt16(bytes.count)
+        guard LRGBUSBGetReport(usb, interface, 3, LegionUSB.reportID, &bytes, &length) == kIOReturnSuccess,
+              length >= 2, bytes[0] == LegionUSB.reportID else { return nil }
+        return Int(bytes[1])
+    }
+
+    /// Call with the lock held. Returns the new preset when it changed.
+    private func updatePreset() -> Int? {
+        guard let now = readPreset() else { return nil }
+        defer { knownPreset = now }
+        guard let old = knownPreset, old != now else { return nil }
+        if now != LegionUSB.softwarePreset { paused = true }
+        return now
+    }
+
     /// Sends one state; a report identical to the previous one is skipped.
     @discardableResult
     func send(_ state: HardwareState) -> Bool {
         let report = state.report
+        var presetChange: Int?
         let sent: Bool = lock.withLock {
             if report == lastReport { return true }
             if dryRun {
@@ -155,7 +202,14 @@ final class KeyboardDevice {
                 lastReport = report
                 return true
             }
-            guard let transport else { return false }
+            guard let transport, !paused else { return false }
+            // Check the preset before every write, so an effect does not paint over
+            // a preset picked with Fn+Space.
+            if let changed = updatePreset() {
+                presetChange = changed
+                // Arriving on the software slot (our own write does that too) is fine.
+                if changed != LegionUSB.softwarePreset { return false }
+            }
             var bytes = report
             let result: IOReturn
             switch transport {
@@ -172,6 +226,7 @@ final class KeyboardDevice {
             lastReport = report
             return true
         }
+        if let presetChange { DispatchQueue.main.async { self.onPresetChange?(presetChange) } }
         if sent { onSend?(state) }
         return sent
     }
@@ -216,6 +271,7 @@ final class KeyboardDevice {
             device = nil
             transport = nil
             lastReport = nil
+            knownPreset = nil
             return true
         }
         guard wasOurs else { return }

@@ -32,6 +32,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var checkingSetup = false
     /// The controller re-attached 3+ times within 10 s: the USB reset loop.
     @Published private(set) var resetting = false
+    /// The keyboard preset (0-4) Fn+Space last selected, read from the controller.
+    @Published private(set) var keyboardPreset: Int?
+    /// Set while the keyboard shows one of its own presets (Fn+Space): the app stays off the
+    /// keys until Fn+Space comes back to the software slot or the user changes something.
+    @Published private(set) var followingPreset: Int?
 
     let live = LivePreview()
     let keyboard = KeyboardDevice()
@@ -46,6 +51,8 @@ final class AppModel: ObservableObject {
     private var attachTimes: [Date] = []
     private let previewLock = NSLock()
     private var pendingPreview: HardwareState?
+    private let presetQueue = DispatchQueue(label: "Legion RGB preset poll")
+    private var presetTimer: Timer?
 
     init() {
         let settings = Settings.load()
@@ -60,7 +67,20 @@ final class AppModel: ObservableObject {
         engine.onMessage = { [weak self] in self?.message = $0 }
         keyboard.onSend = { [weak self] in self?.queuePreview($0) }
         keyboard.onChange = { [weak self] in self?.deviceChanged($0) }
+        keyboard.onPresetChange = { [weak self] in self?.presetChanged(to: $0) }
         keyboard.watch()
+        // Fn+Space is handled by the controller alone; watch its preset byte. While an
+        // effect runs, every write checks it too.
+        presetTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self, self.device != nil else { return }
+            self.presetQueue.async {
+                self.keyboard.checkPreset()
+                let preset = self.keyboard.preset
+                DispatchQueue.main.async {
+                    if self.device != nil, self.keyboardPreset != preset { self.keyboardPreset = preset }
+                }
+            }
+        }
         // Explain what is missing if the controller has not shown up shortly after launch.
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             if self?.device == nil { self?.runSetupCheck() }
@@ -84,8 +104,9 @@ final class AppModel: ObservableObject {
     }
 
     func setLightsOff(_ off: Bool) {
-        guard off != lightsOff else { return }
+        guard off != lightsOff || followingPreset != nil else { return }
         touched = true
+        followingPreset = nil
         lightsOff = off
         applyNow()
     }
@@ -100,6 +121,7 @@ final class AppModel: ObservableObject {
     /// Sends the current lighting again, e.g. after Fn+Space changed it.
     func reapply() {
         touched = true
+        followingPreset = nil
         if device == nil {
             retryConnect()
             return
@@ -123,6 +145,11 @@ final class AppModel: ObservableObject {
             live.state = HardwareState(previewing: lightsOff ? .off : profile)
             return
         }
+        if followingPreset != nil {
+            engine.stop()
+            return
+        }
+        keyboard.resumeWrites()
         if lightsOff {
             engine.apply(.off)
         } else if let id = playingCustom, let effect = customEffects.first(where: { $0.id == id }) {
@@ -135,6 +162,7 @@ final class AppModel: ObservableObject {
 
     private func userChanged() {
         touched = true
+        followingPreset = nil
         playingCustom = nil
         lightsOff = false
         applyWork?.cancel()
@@ -149,6 +177,23 @@ final class AppModel: ObservableObject {
         case .ripple where !KeyMonitor.hasAccess: KeyMonitor.requestAccess()
         case .ambientLight where !ScreenSampler.hasAccess: ScreenSampler.requestAccess()
         default: break
+        }
+    }
+
+    /// The keyboard's preset changed: Fn+Space, or our own write switching to the software slot.
+    private func presetChanged(to preset: Int) {
+        keyboardPreset = preset
+        if preset == LegionUSB.softwarePreset {
+            // Back on Legion RGB's slot: bring the app's lighting back.
+            if followingPreset != nil {
+                followingPreset = nil
+                applyNow()
+            }
+        } else {
+            // One of the keyboard's own presets; writes are already paused.
+            engine.stop()
+            applyWork?.cancel()
+            followingPreset = preset
         }
     }
 
@@ -181,12 +226,14 @@ final class AppModel: ObservableObject {
     }
 
     private func deviceChanged(_ info: KeyboardDevice.Info?) {
+        if info == nil { keyboardPreset = nil }
         goneWork?.cancel()
         goneWork = nil
         if info != nil { noteAttach() }
         guard info == nil, device != nil else {
             device = info
             deviceError = info == nil ? keyboard.lastError : nil
+            if info != nil { adoptKeyboardPreset() }
             applyNow()
             return
         }
@@ -200,6 +247,15 @@ final class AppModel: ObservableObject {
         }
         goneWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    /// On (re)connect, reads the Fn+Space preset before anything is written: on one of the
+    /// keyboard's own presets the app stays off the keys.
+    private func adoptKeyboardPreset() {
+        keyboard.checkPreset()
+        guard let preset = keyboard.preset else { return }
+        keyboardPreset = preset
+        followingPreset = preset == LegionUSB.softwarePreset ? nil : preset
     }
 
     private func queuePreview(_ state: HardwareState) {
@@ -276,6 +332,7 @@ final class AppModel: ObservableObject {
 
     func play(_ effect: CustomEffect) {
         touched = true
+        followingPreset = nil
         lightsOff = false
         playingCustom = effect.id
         applyNow()

@@ -310,6 +310,17 @@ Static, Breath, Smooth and Wave run on the controller itself. The other effects 
 
 It goes out through IOUSBLib's `DeviceRequestTO` on the default pipe ([`Sources/USBControl.c`](../Sources/USBControl.c)). That needs no device open and no permission.
 
+### Fn+Space presets
+
+Byte 1 of the controller's `0xCC` feature report (read with `GET_REPORT`) is the active Fn+Space preset, 0-4. A full reply looks like `cc 03 ff 0a 00 8d 04 95 c9 00 02`, with the preset (`03`) right after the report ID. Fn+Space steps it 0 → 1 → 2 → 3 → 4 → 0. Sending one `SET_REPORT` on each preset showed what software can and can't do:
+
+| Preset when writing | Preset after the write |
+|---|---|
+| 1, 2, 3, 5 (index 0, 1, 2, 4) | 4 (index 3) |
+| 4 (index 3) | 4 |
+
+Preset 4 is the software slot: every write is stored there and selects it, and the keyboard keeps showing it after Fn+Space comes back around. The other four presets are stored in the keyboard and can't be written to. So the app treats preset 4 as its own and stays off the keys on the others. Assigning app profiles to the other presets can't work: the first write would jump the keyboard to preset 4 and break the Fn+Space cycle.
+
 ## 8. Troubleshooting
 
 | What you see | What to do |
@@ -319,7 +330,7 @@ It goes out through IOUSBLib's `DeviceRequestTO` on the default pipe ([`Sources/
 | The controller flickers in Hackintool, or `Controller` alternates between found and not found | Reset loop (step 4). |
 | `Controller: not found` right after a USB map change | Did you reboot? Is the map's `port` value little-endian? Check `ioreg -p IOUSB -w0`. |
 | Nothing changes on the keyboard | `legionrgb set -e Static -c ff0000 --dry-run` prints the report the app would send. Compare with step 7. |
-| Lighting changed after Fn+Space | Expected; use *Re-apply* or `legionrgb on`. |
+| The app's lighting is gone after Fn+Space | Expected: you're on one of the keyboard's own presets. Fn+Space to preset 4, or change anything in the app, to bring it back. |
 | Ripple does nothing | Allow Legion RGB under System Settings > Privacy & Security > Input Monitoring. |
 | Ambient shows an error | Allow Screen & System Audio Recording. Screen capture may not work with every graphics driver. |
 | A permission stops working after a rebuild | Ad-hoc signed apps change identity on every build: remove Legion RGB from the permission list and add it again. |
